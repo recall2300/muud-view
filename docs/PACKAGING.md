@@ -14,6 +14,10 @@
 
 빌드 출처 증명: `gh attestation verify <파일> --repo recall2300/muud-view`
 
+## 코덱 팩
+
+`codec-pack/`이 바뀐 커밋이 `main`에 들어가면 Codec pack 워크플로가 빌드·테스트하고, `codec-pack/VERSION`의 릴리스 `codecs-N`이 없으면 만듭니다(zip, FFmpeg 소스, 체크섬, 출처 증명). "최신 릴리스"로는 표시하지 않습니다 — 앱의 업데이트 확인이 그 링크를 따라가기 때문입니다. **코덱 팩을 먼저 게시하고, 그다음 앱 버전을 올립니다.** 앱이 쓰는 번호는 `src/core/codec_pack.rs`의 `VERSION`.
+
 ## 업데이트 확인
 
 F5 → **6 CHECK FOR UPDATES** — 브라우저로 최신 릴리스 페이지를 엽니다. 앱에는 통신 코드가 없으므로(PLAN 원칙 3) 버전을 자동으로 비교하지 않고, 알림에 지금 버전을 보여 줍니다.

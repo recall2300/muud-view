@@ -1,6 +1,7 @@
 //! Video through Windows Media Foundation, with the codecs installed in
 //! Windows: muud view carries no video decoder of its own (HEVC is under
-//! patent pools, the usual libraries are LGPL/GPL).
+//! patent pools, the usual libraries are LGPL/GPL). What Windows cannot play
+//! goes to the codec pack, if the user installed it (`super::codec_pack`).
 //!
 //! - [`poster`] reads one frame and the facts about a file (first picture,
 //!   thumbnails) without loading the file into memory.
@@ -54,7 +55,7 @@ pub struct State {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-enum Command {
+pub(super) enum Command {
     Play,
     Pause,
     Seek(f64),
@@ -65,9 +66,9 @@ enum Command {
 }
 
 #[derive(Default)]
-struct Shared {
-    state: State,
-    frame: Option<ColorImage>,
+pub(super) struct Shared {
+    pub state: State,
+    pub frame: Option<ColorImage>,
 }
 
 /// A playing video. Dropping it stops the playback in the background.
@@ -79,9 +80,11 @@ pub struct Player {
 }
 
 impl Player {
-    /// Starts playing `path`, handing out frames of `size` pixels.
+    /// Starts playing `path`, handing out frames of `size` pixels. `pack`:
+    /// with the codec pack instead of Windows (see `VideoInfo::pack`).
     pub fn open(
         path: &Path,
+        pack: bool,
         ctx: egui::Context,
         size: [usize; 2],
         volume: f32,
@@ -94,7 +97,7 @@ impl Player {
             .name("video".into())
             .spawn(move || {
                 let result = crate::core::guard::catch("video player", || {
-                    play(&path, &ctx, &rx, &out, size, volume, muted)
+                    play(&path, pack, &ctx, &rx, &out, size, volume, muted)
                 });
                 if let Err(e) = result {
                     crate::core::log::error(&format!("play {}: {e}", path.display()));
@@ -167,7 +170,25 @@ impl Drop for Player {
 /// Reads one frame of `path`, at its stored size.
 pub fn poster(path: &Path, at: At) -> Result<Poster, String> {
     #[cfg(windows)]
-    return mf::poster(path, at);
+    {
+        use super::codec_pack;
+        let pack = codec_pack::available();
+        // The sound matters only where the pack could do better.
+        match mf::poster(path, at, pack && at == At::Start) {
+            Ok((p, true)) => Ok(p),
+            // Windows has the picture but not the sound.
+            Ok((p, false)) => Ok(codec_pack::poster(path, at).unwrap_or(p)),
+            // Damaged files and unknown kinds look the same from here.
+            Err(e) if !pack && path.exists() && !e.contains("codec pack") => {
+                Err(format!("{e}; the codec pack may (F5 → Windows)"))
+            }
+            Err(e) if !pack => Err(e),
+            Err(e) => codec_pack::poster(path, at).map_err(|p| {
+                crate::core::log::info(&format!("Windows: {e}; codec pack: {p}"));
+                p
+            }),
+        }
+    }
     #[cfg(not(windows))]
     {
         let _ = (path, at);
@@ -175,8 +196,10 @@ pub fn poster(path: &Path, at: At) -> Result<Poster, String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn play(
     path: &Path,
+    pack: bool,
     ctx: &egui::Context,
     rx: &Receiver<Command>,
     out: &Mutex<Shared>,
@@ -185,10 +208,25 @@ fn play(
     muted: bool,
 ) -> Result<(), String> {
     #[cfg(windows)]
-    return mf::play(path, ctx, rx, out, size, volume, muted);
+    {
+        use super::codec_pack;
+        if pack {
+            return codec_pack::play(path, ctx, rx, out, size, volume, muted);
+        }
+        let e = match mf::play(path, ctx, rx, out, size, volume, muted) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        // Windows showed the first frame but does not play it.
+        if out.lock().unwrap().state.position > 0.0 || !codec_pack::available() {
+            return Err(e);
+        }
+        crate::core::log::info(&format!("Windows: {e}; trying the codec pack"));
+        codec_pack::play(path, ctx, rx, out, size, volume, muted)
+    }
     #[cfg(not(windows))]
     {
-        let _ = (path, ctx, rx, out, size, volume, muted);
+        let _ = (path, pack, ctx, rx, out, size, volume, muted);
         let _ = Duration::ZERO;
         Err("video needs Windows".into())
     }
@@ -206,6 +244,9 @@ fn bgrx_rows(src: &[u8], stride: usize, size: [usize; 2]) -> ColorImage {
     }
     ColorImage::new(size, px)
 }
+
+#[cfg(windows)]
+pub(super) use mf::{keep_awake, next};
 
 #[cfg(windows)]
 mod mf {
@@ -393,7 +434,8 @@ mod mf {
         Some(((v >> 32) as u32, v as u32))
     }
 
-    pub fn poster(path: &Path, at: At) -> Result<Poster, String> {
+    /// Also tells whether Windows can play the sound (asked only with `check`).
+    pub fn poster(path: &Path, at: At, check: bool) -> Result<(Poster, bool), String> {
         let api = api()?;
         let file = Open(api.open(path)?);
         const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -404,8 +446,25 @@ mod mf {
             // Lets the reader convert the decoder's YUV to RGB.
             attr.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)
                 .map_err(text)?;
+            let mut unknown = false;
             let reader: IMFSourceReader =
-                made(|p| (api.create_reader)(file.0.as_raw(), attr.as_raw(), p))?;
+                made(
+                    |p| match (api.create_reader)(file.0.as_raw(), attr.as_raw(), p) {
+                        MF_E_UNSUPPORTED_BYTESTREAM_TYPE => {
+                            unknown = true;
+                            MF_E_UNSUPPORTED_BYTESTREAM_TYPE
+                        }
+                        r => r,
+                    },
+                )
+                .map_err(|e| {
+                    if unknown {
+                        "Windows cannot play this kind of video".into()
+                    } else {
+                        e
+                    }
+                })?;
+            let sound = !check || can_hear(api, &reader);
             let _ = reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false);
             reader
                 .SetStreamSelection(VIDEO, true)
@@ -522,16 +581,36 @@ mod mf {
             } else {
                 (shown_w, h as u32)
             };
-            Ok(Poster {
+            let info = VideoInfo {
+                duration,
+                codec,
+                fps,
+                pack: false,
+            };
+            let poster = Poster {
                 image,
                 width,
                 height,
                 orientation,
-                info: VideoInfo {
-                    duration,
-                    codec,
-                    fps,
-                },
+                info,
+            };
+            Ok((poster, sound))
+        }
+    }
+
+    /// Whether Windows can decode the sound; true when there is none.
+    fn can_hear(api: &Api, reader: &IMFSourceReader) -> bool {
+        const AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+        // SAFETY: COM calls on interfaces we hold.
+        unsafe {
+            if reader.GetNativeMediaType(AUDIO, 0).is_err() {
+                return true;
+            }
+            let _ = reader.SetStreamSelection(AUDIO, true);
+            made::<IMFMediaType>(|p| (api.create_media_type)(p)).is_ok_and(|pcm| {
+                pcm.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).is_ok()
+                    && pcm.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM).is_ok()
+                    && reader.SetCurrentMediaType(AUDIO, None, &pcm).is_ok()
             })
         }
     }
@@ -975,7 +1054,7 @@ mod mf {
         img.ok_or_else(|| "no frame".into())
     }
     /// The next command, waiting one tick when there is none (`None`).
-    fn next(rx: &Receiver<Command>, resting: bool) -> Option<Command> {
+    pub fn next(rx: &Receiver<Command>, resting: bool) -> Option<Command> {
         use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
         match rx.try_recv() {
             Ok(c) => return Some(c),
@@ -997,7 +1076,7 @@ mod mf {
     }
 
     /// Keeps the screen on while a video plays.
-    fn keep_awake(now: &mut bool, on: bool) {
+    pub fn keep_awake(now: &mut bool, on: bool) {
         if *now != on {
             *now = on;
             let flags = if on {
@@ -1218,7 +1297,7 @@ mod tests {
     }
 
     fn open(path: &Path, size: [usize; 2]) -> Player {
-        Player::open(path, egui::Context::default(), size, 0.0, true)
+        Player::open(path, false, egui::Context::default(), size, 0.0, true)
     }
 
     /// A frame, or the player's error.
@@ -1286,8 +1365,16 @@ mod tests {
         // A name that would break if treated as an address, by its long path.
         let f = dir.join("a#b %20 영상.mp4");
         if clip(&f, [320, 180], 3, true).is_some() {
-            let f = std::fs::canonicalize(&f).unwrap();
-            let mut v = open(&f, [320, 180]);
+            exercise(&f, false);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Everything a user does with a video, then deletes it. 3 s long.
+    fn exercise(f: &Path, pack: bool) {
+        {
+            let f = std::fs::canonicalize(f).unwrap();
+            let mut v = Player::open(&f, pack, egui::Context::default(), [320, 180], 0.0, true);
             assert_eq!(corners(&frame(&v)), "RGBW");
             until("time passes", || (v.state().position > 0.3).then_some(()));
             assert!((v.state().duration - 3.0).abs() < 0.2);
@@ -1324,7 +1411,148 @@ mod tests {
             // Free at once: this is how a video is renamed or deleted.
             std::fs::remove_file(&f).unwrap();
         }
+    }
+
+    // ---- the codec pack: `MUUD_CODECS_DLL=<path> cargo test codec_pack` ----
+
+    use crate::platform::codec_pack;
+
+    /// Without the DLL there is nothing to check (CI's codec pack workflow
+    /// has it).
+    fn pack_ready() -> bool {
+        let there = codec_pack::available();
+        assert!(there || std::env::var_os("MUUD_CODECS_DLL").is_none());
+        if !there {
+            eprintln!("skipped, no codec pack");
+        }
+        there
+    }
+
+    /// The samples in the repository, and those in `MUUD_CODEC_CLIPS`.
+    fn samples() -> Vec<PathBuf> {
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/video");
+        let more = std::env::var_os("MUUD_CODEC_CLIPS").map(PathBuf::from);
+        let mut files: Vec<PathBuf> = [Some(own), more]
+            .into_iter()
+            .flatten()
+            .flat_map(|d| std::fs::read_dir(d).unwrap())
+            .map(|f| f.unwrap().path())
+            .filter(|p| !p.to_string_lossy().contains("big"))
+            .collect();
+        files.sort_by_key(|p| p.file_name().map(|n| n.to_owned()));
+        files.dedup_by_key(|p| p.file_name().map(|n| n.to_owned()));
+        files
+    }
+
+    #[test]
+    fn codec_pack_reads_every_sample() {
+        if !pack_ready() {
+            return;
+        }
+        for f in samples() {
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(crate::core::video::is_video(&f), "{name}");
+            for at in [At::Start, At::Inside] {
+                let p = codec_pack::poster(&f, at).unwrap_or_else(|e| panic!("{name}: {e}"));
+                eprintln!(
+                    "{name}: {} {}x{} {:.2} fps {:.2} s",
+                    p.info.codec,
+                    p.width,
+                    p.height,
+                    p.info.fps,
+                    p.info.duration.as_secs_f64()
+                );
+                assert_eq!(corners(&p.image), "RGBW", "{name}");
+                assert!(p.info.pack);
+                let s = p.info.duration.as_secs_f64();
+                assert!((1.7..2.5).contains(&s), "{name}: {s}");
+            }
+            // To its end, with the sound decoded on the way.
+            let v = Player::open(&f, true, egui::Context::default(), [160, 90], 0.0, true);
+            assert_eq!(corners(&frame(&v)), "RGBW", "{name}");
+            let t = Instant::now();
+            until(&name, || {
+                assert_eq!(v.state().error, None, "{name}");
+                v.state().ended.then_some(())
+            });
+            let took = t.elapsed().as_secs_f64();
+            assert!((1.5..3.2).contains(&took), "{name}: {took}");
+            v.close();
+        }
+    }
+
+    #[test]
+    fn codec_pack_plays_pauses_seeks_and_lets_the_file_go() {
+        let dir = temp_dir("pack-play");
+        let f = dir.join("a#b %20 영상.mp4");
+        if pack_ready() && clip(&f, [320, 180], 3, true).is_some() {
+            exercise(&f, true);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn codec_pack_turns_phone_videos() {
+        let dir = temp_dir("pack-turn");
+        let f = dir.join("clip.mp4");
+        if pack_ready() && clip(&f, [320, 180], 1, false).is_some() {
+            turn_clockwise(&f);
+            let p = codec_pack::poster(&f, At::Start).unwrap();
+            assert_eq!((p.width, p.height), (180, 320));
+            assert_eq!(corners(&upright(&p.image, p.orientation)), "BRWG");
+            let v = Player::open(&f, true, egui::Context::default(), [180, 320], 0.0, true);
+            let img = frame(&v);
+            assert_eq!((img.size, corners(&img)), ([180, 320], "BRWG".into()));
+            v.close();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Damaged at every place in turn: errors are fine, crashes are not.
+    #[test]
+    fn codec_pack_survives_damaged_files() {
+        if !pack_ready() {
+            return;
+        }
+        let dir = temp_dir("pack-damaged");
+        for f in samples() {
+            let good = std::fs::read(&f).unwrap();
+            let bad = dir.join(f.file_name().unwrap());
+            for round in 0..12usize {
+                let mut b = good.clone();
+                for k in 0..20 {
+                    let at = (k * 7919 + round * 104_729) % b.len();
+                    b[at] ^= 0x55 + k as u8;
+                }
+                if round % 3 == 0 {
+                    b.truncate(good.len() * (round + 1) / 14);
+                }
+                std::fs::write(&bad, b).unwrap();
+                let _ = codec_pack::poster(&bad, At::Start);
+                let _ = codec_pack::poster(&bad, At::Inside);
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `MUUD_CLIP=<file>`: frames shown at 2560×1440 in real time.
+    #[test]
+    #[ignore = "measurement"]
+    fn bench_codec_pack() {
+        assert!(pack_ready());
+        let f = PathBuf::from(std::env::var_os("MUUD_CLIP").expect("MUUD_CLIP"));
+        let t = Instant::now();
+        let p = codec_pack::poster(&f, At::Start).unwrap();
+        eprintln!("poster {} ms, {} fps", t.elapsed().as_millis(), p.info.fps);
+        let v = Player::open(&f, true, egui::Context::default(), [2560, 1440], 0.0, true);
+        frame(&v);
+        let (mut n, t) = (0, Instant::now());
+        until("the end", || {
+            n += v.take_frame().is_some() as u32;
+            v.state().ended.then_some(())
+        });
+        eprintln!("{:.1} frames/s", n as f64 / t.elapsed().as_secs_f64());
+        v.close();
     }
 
     #[test]

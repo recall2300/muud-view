@@ -45,6 +45,7 @@ fn main() -> eframe::Result {
     if let Ok(exe) = std::env::current_exe() {
         core::update::clean_up(&exe);
     }
+    core::codec_pack::clean_up();
     let initial = (!args.is_empty()).then(|| PathBuf::from(args.remove(0)));
     let initial = initial.map(|p| std::fs::canonicalize(&p).unwrap_or(p));
 

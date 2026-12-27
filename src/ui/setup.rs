@@ -15,8 +15,10 @@ pub enum SetupAction {
     CopyDiagnostics,
     OpenLogFolder,
     CheckUpdates,
+    CodecPack,
 }
 
+use crate::core::codec_pack;
 use crate::core::update::{self, Event, Version};
 
 /// The in-app update, step by step (see `core::update`).
@@ -31,6 +33,9 @@ pub enum UpdateState {
     Installed(Version),
 }
 
+/// Installing the codec pack (see `core::codec_pack`), percent so far.
+pub type PackInstall = (std::sync::mpsc::Receiver<codec_pack::Event>, Option<u8>);
+
 pub const ACTIONS: &[(SetupAction, &str, &str)] = &[
     (SetupAction::Register, "1", "SET AS IMAGE VIEWER"),
     (SetupAction::StartMenu, "2", "ADD START MENU SHORTCUT"),
@@ -38,6 +43,7 @@ pub const ACTIONS: &[(SetupAction, &str, &str)] = &[
     (SetupAction::CopyDiagnostics, "4", "COPY DIAGNOSTICS"),
     (SetupAction::OpenLogFolder, "5", "OPEN LOG FOLDER"),
     (SetupAction::CheckUpdates, "6", "CHECK FOR UPDATES"),
+    (SetupAction::CodecPack, "7", "INSTALL CODEC PACK"),
 ];
 
 impl MuudApp {
@@ -58,6 +64,10 @@ impl MuudApp {
             }
             SetupAction::CheckUpdates => {
                 self.update_step(ctx);
+                return;
+            }
+            SetupAction::CodecPack => {
+                self.codec_pack_step(ctx);
                 return;
             }
             SetupAction::OpenLogFolder => {
@@ -162,6 +172,82 @@ impl MuudApp {
         }
     }
 
+    /// One press of the codec pack row: install, or remove.
+    fn codec_pack_step(&mut self, ctx: &egui::Context) {
+        use crate::platform::codec_pack as player;
+        if self.pack_install.is_some() {
+            return;
+        }
+        if player::available() {
+            self.release_video();
+            player::unload();
+            match codec_pack::remove() {
+                Ok(()) => {
+                    log::info("codec pack: removed");
+                    self.notify("CODEC PACK REMOVED");
+                }
+                Err(e) => self.notify(format!("FAILED: {e}")),
+            }
+            self.codecs_changed();
+        } else {
+            log::info("codec pack: installing");
+            self.pack_install = Some((codec_pack::install(), None));
+        }
+        ctx.request_repaint();
+    }
+
+    /// Picks up what the installing thread reports.
+    pub(crate) fn poll_codec_pack(&mut self, ctx: &egui::Context) {
+        let Some((rx, percent)) = &mut self.pack_install else {
+            return;
+        };
+        let mut done = None;
+        loop {
+            use std::sync::mpsc::TryRecvError;
+            match rx.try_recv() {
+                Ok(codec_pack::Event::Progress(p)) => *percent = Some(p),
+                Ok(codec_pack::Event::Installed) => done = Some(Ok(())),
+                Ok(codec_pack::Event::Failed(e)) => done = Some(Err(e)),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    done = done.or(Some(Err("stopped".into())));
+                    break;
+                }
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        let Some(result) = done else { return };
+        self.pack_install = None;
+        match result {
+            Ok(()) => {
+                log::info("codec pack: installed");
+                self.notify("CODEC PACK INSTALLED");
+                self.codecs_changed();
+            }
+            Err(e) => {
+                log::error(&format!("codec pack: {e}"));
+                self.notify(format!("FAILED: {e}"));
+            }
+        }
+    }
+
+    /// Files that did not open may open now, and the other way round.
+    fn codecs_changed(&mut self) {
+        self.release_video();
+        self.thumb_failed.clear();
+        self.lib.reload();
+    }
+
+    pub(crate) fn codec_pack_label(&self) -> String {
+        use crate::ui::i18n::tr;
+        match &self.pack_install {
+            Some((_, Some(p))) => format!("{} · {p}%", tr("DOWNLOADING")),
+            Some((_, None)) => tr("DOWNLOADING").to_string(),
+            None if crate::platform::codec_pack::available() => tr("REMOVE CODEC PACK").to_string(),
+            None => tr("INSTALL CODEC PACK").to_string(),
+        }
+    }
+
     /// The label of the update row for where the update stands.
     pub(crate) fn update_label(&self) -> String {
         use crate::ui::i18n::tr;
@@ -218,12 +304,13 @@ impl MuudApp {
             crate::core::memory::human(loader.read_budget()),
         );
         format!(
-            "muud view {VERSION}\nOS: {} {}\nCPU threads: {}\nGPU max texture: {max_tex}\nScale: {ppp:.2}\nPipeline: {pipeline}\nData folder: {}\nPortable: {}\nRegistered: {}\nCurrent: {current}\n\n--- log (last 30 lines) ---\n{}",
+            "muud view {VERSION}\nOS: {} {}\nCPU threads: {}\nGPU max texture: {max_tex}\nScale: {ppp:.2}\nPipeline: {pipeline}\nData folder: {}\nPortable: {}\nCodec pack: {}\nRegistered: {}\nCurrent: {current}\n\n--- log (last 30 lines) ---\n{}",
             std::env::consts::OS,
             std::env::consts::ARCH,
             std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
             log::data_dir().display(),
             integration::portable_data_dir().is_some(),
+            crate::platform::codec_pack::available(),
             integration::is_registered(),
             log::tail(30)
         )

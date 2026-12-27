@@ -1,0 +1,119 @@
+name: Codec pack
+
+# Builds and tests codec-pack/ (see its README). On main, publishes the
+# release codecs-<VERSION> if there is none yet.
+on:
+  push:
+    branches: [main]
+    paths: ["codec-pack/**", ".github/workflows/codecs.yml"]
+  pull_request:
+    paths: ["codec-pack/**", "src/platform/codec_pack.rs", ".github/workflows/codecs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codecs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the codec pack
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            make diffutils
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-dav1d
+      - name: Build
+        shell: msys2 {0}
+        run: bash codec-pack/build.sh pack
+      - name: Package
+        shell: pwsh
+        run: |
+          $n = (Get-Content codec-pack/VERSION -Raw).Trim()
+          New-Item -ItemType Directory dist | Out-Null
+          Compress-Archive -Path pack/out/* -DestinationPath "dist/muud-codecs-$n-windows-x64.zip"
+          Copy-Item pack/ffmpeg-*.tar.xz dist/
+          Get-ChildItem dist | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -Encoding ascii SHA256SUMS.txt
+          Move-Item SHA256SUMS.txt dist/
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codec-pack
+          path: |
+            dist
+            pack/out/muud-codecs.dll
+
+  test:
+    name: Play with the codec pack
+    needs: build
+    runs-on: windows-latest
+    # libjpeg-turbo's C code with clang-cl (see ci.yml).
+    env:
+      CMAKE_GENERATOR: Ninja
+      CC_x86_64_pc_windows_msvc: clang-cl
+      CXX_x86_64_pc_windows_msvc: clang-cl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: ilammy/setup-nasm@v1
+      - run: choco install ninja --no-progress -y
+      - uses: actions/download-artifact@v4
+        with:
+          name: codec-pack
+          path: pack-artifact
+      - name: Tests
+        shell: pwsh
+        run: |
+          $env:MUUD_CODECS_DLL = (Resolve-Path pack-artifact/pack/out/muud-codecs.dll).Path
+          $env:MUUD_CODECS_ZIP = (Resolve-Path pack-artifact/dist/muud-codecs-*.zip).Path
+          cargo test --locked codec_pack -- --nocapture
+
+  publish:
+    name: Publish
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          tag="codecs-$(tr -d '\r\n' < codec-pack/VERSION)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag is already released; nothing to do."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.v.outputs.new == 'true'
+        with:
+          name: codec-pack
+          path: pack-artifact
+      - uses: actions/attest-build-provenance@v2
+        if: steps.v.outputs.new == 'true'
+        with:
+          subject-path: pack-artifact/dist/muud-codecs-*.zip
+      # Never "latest": the app's update check follows that link.
+      - uses: softprops/action-gh-release@v2
+        if: steps.v.outputs.new == 'true'
+        with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Codec pack ${{ steps.v.outputs.tag }}
+          body_path: codec-pack/README.md
+          make_latest: "false"
+          files: pack-artifact/dist/*

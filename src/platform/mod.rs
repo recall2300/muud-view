@@ -1,6 +1,7 @@
 //! OS integration: file dialogs, Explorer, Recycle Bin, clipboard.
 
 pub mod clipboard;
+pub mod codec_pack;
 pub mod drag;
 pub mod file_types;
 pub mod http;

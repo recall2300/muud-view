@@ -19,12 +19,12 @@
 - **폴더 변경 반영** — 보는 중에 다른 프로그램이 파일을 추가·삭제·이름 변경하면 목록에 바로 반영합니다.
 - **익숙한 단축키** — 국내 이미지 뷰어에서 쓰던 키 그대로: `PgDn`/`Space` 다음, `Enter` 전체화면, `Tab` 정보, `Ctrl+R` 회전 …
 - **설치 없음** — `muud-view.exe` 하나. C 런타임까지 정적으로 넣어 VC++ 재배포 패키지도 필요 없습니다.
-- **조용함** — 광고·텔레메트리 없음. 통신은 직접 "업데이트 확인"을 눌렀을 때 GitHub Releases에 묻는 것뿐입니다(자동 확인 없음).
+- **조용함** — 광고·텔레메트리 없음. 통신은 직접 "업데이트 확인"이나 "코덱 팩 설치"를 눌렀을 때 GitHub Releases에 묻고 받는 것뿐입니다(자동 확인 없음).
 - **스펙 시트 디자인** — 흑백, 굵은 그로테스크 제목, 고정폭 데이터, 헤어라인과 점선.
 
 지원 포맷: JPEG · JPEG XL(애니메이션) · AVIF · HEIC(Windows 코덱) · PNG · GIF(애니메이션) · WebP(애니메이션) · BMP · TIFF · TGA · ICO · PNM · QOI · DDS · HDR · EXR
 
-동영상(Windows 코덱): MP4 · MOV · WMV · AVI · MKV · WebM 등. 재생 가능 여부는 PC에 설치된 코덱에 따라 다르고, HEVC는 Microsoft Store의 "HEVC 비디오 확장"이 필요합니다. 자세한 내용은 [docs/FORMATS.md](docs/FORMATS.md).
+동영상(Windows 코덱): MP4 · MOV · WMV · AVI · MKV · WebM 등. 재생 가능 여부는 PC에 설치된 코덱에 따라 다릅니다. Windows가 못 여는 동영상(HEVC, FLV, VOB, RMVB, ProRes 등)은 `F5` → Windows 탭 → `7 동영상 코덱 팩 설치`로 받는 선택 코덱 팩(FFmpeg, LGPL)이 재생합니다. HEVC는 Microsoft Store의 "HEVC 비디오 확장"으로도 됩니다. 자세한 내용은 [docs/FORMATS.md](docs/FORMATS.md).
 
 ## 설치
 
