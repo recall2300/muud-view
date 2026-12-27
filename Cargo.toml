@@ -63,7 +63,23 @@ moxcms = "0.8"
 rfd = "0.18"
 # COM interfaces for WIC (HEIC through Windows' own codecs); already in the
 # tree through `trash`.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com"] }
+# Also Media Foundation (video through Windows' own codecs) with the
+# Direct3D it draws into.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Variant",
+] }
+# The `implement` macro of `windows` names this crate; same version.
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Com",

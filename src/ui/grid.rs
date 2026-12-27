@@ -141,6 +141,20 @@ impl MuudApp {
                             Stroke::new(1.0, Color32::BLACK),
                         ));
                     }
+                    if crate::core::video::is_video(path) {
+                        // A small "play" mark in the corner of the picture.
+                        let c = pos2(cell.min.x + 20.0, cell.min.y + 20.0);
+                        p.circle_filled(c, 10.0, Color32::from_black_alpha(170));
+                        p.add(Shape::convex_polygon(
+                            vec![
+                                c + vec2(-3.0, -5.0),
+                                c + vec2(5.0, 0.0),
+                                c + vec2(-3.0, 5.0),
+                            ],
+                            Color32::WHITE,
+                            Stroke::NONE,
+                        ));
+                    }
                     if i == current {
                         p.rect_stroke(
                             cell,

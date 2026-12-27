@@ -61,7 +61,7 @@ impl Snapshot {
         let mut entries = HashMap::new();
         for e in std::fs::read_dir(dir)?.filter_map(Result::ok) {
             let path = e.path();
-            if !super::folder::is_image(&path) {
+            if !super::folder::is_media(&path) {
                 continue;
             }
             let Ok(meta) = e.metadata() else { continue };

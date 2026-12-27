@@ -9,7 +9,19 @@
 | SVG | svg | resvg (Apache-2.0 OR MIT). 보이는 크기로 그려서 확대해도 선명 (원본 화질은 긴 변 2048px 이상) |
 | Photoshop | psd | psd 크레이트 (MIT OR Apache-2.0). 파일에 저장된 **합성 이미지**만 — 레이어는 보지 않음. "호환성 최대화"를 끄고 저장한 PSD는 합성 이미지가 비어 있을 수 있음 |
 | 카메라 RAW | cr2 cr3 crw nef nrw arw srf sr2 dng raf orf rw2 pef srw rwl 3fr iiq x3f erf mrw | 카메라가 넣어 둔 **내장 JPEG 미리보기** 중 가장 큰 것 (대부분 원본 크기), RAW의 EXIF 회전 적용. RAW 현상은 하지 않음 |
+| 동영상 | mp4 m4v mov 3gp 3g2 wmv asf avi mkv webm mpg mpeg mts m2ts | **Windows에 설치된 코덱(Media Foundation)으로** 재생 — 아래 "동영상" 참고. `.ts`는 TypeScript 파일과 겹쳐서 제외 |
 | 압축파일 | zip cbz | 풀지 않고 폴더처럼 ([PROGRESS](PROGRESS.md) M25) |
+
+## 동영상
+
+exe에는 동영상 디코더가 없고, Windows가 재생할 수 있는 것을 재생함(HEIC와 같은 원칙 — 특허·LGPL).
+
+- H.264·AAC(MP4·MOV)와 WMV는 Windows 기본 코덱. **HEVC·AV1·VP9은 Microsoft Store의 확장이 필요**할 수 있고, 없으면 어떤 확장이 필요한지 안내
+- 첫 화면과 썸네일은 소스 리더로 한 프레임만 읽음 — 파일 전체를 메모리에 올리지 않음
+- 재생은 미디어 엔진(`IMFMediaEngine`)이 소리와 화면을 맞추고, 완성된 프레임을 화면 크기로 받아 그림. 그래픽카드를 쓸 수 없으면 메모리에서 그림
+- Windows N·KN 에디션에는 Media Foundation이 없음 → DLL을 필요할 때 불러와서 뷰어는 그대로 켜지고, 동영상에서만 "Media Feature Pack 필요" 안내
+- 압축파일 안의 동영상은 목록에 나오지 않음. 두 쪽·웹툰 보기와 비교에서는 재생하지 않고 첫 화면만
+- 실제 HEVC 영상, HDR 영상의 색은 사람이 확인해야 함(테스트는 Windows 인코더로 만든 H.264)
 
 ## HEIC / AVIF 검토
 

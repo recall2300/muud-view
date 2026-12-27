@@ -48,6 +48,15 @@ The images just before and after the current one are decoded on background
 threads, so moving between them is instant. Decoded images are kept in a cache
 with a fixed memory budget.
 
+### Videos
+| Action | Input |
+|---|---|
+| Play / pause | `Space` (while a video is shown), `K` |
+| Seek 5 seconds | `Shift+Left` / `Shift+Right`, or the track in the bottom bar |
+| Volume / mute | `Shift+Up` / `Shift+Down`, `Shift+M` |
+
+Videos sit in the file list next to the pictures and start playing when shown.
+They are decoded by the codecs installed in Windows; see [FORMATS](FORMATS.md).
 ### View & zoom
 | Action | Input |
 |---|---|

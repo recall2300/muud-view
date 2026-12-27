@@ -68,6 +68,7 @@ fn build(
         color_converted: converted,
         complete: true,
         full: None,
+        video: None,
     };
     with_full(d, kept.filter(|_| !converted))
 }

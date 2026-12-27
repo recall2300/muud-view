@@ -71,6 +71,7 @@ pub(super) fn decode_jpeg(
         color_converted,
         complete: true,
         full: None,
+        video: None,
     };
     // Zooming in later uses these pixels instead of decoding again.
     // Not when colours were converted: that would cost a full-size

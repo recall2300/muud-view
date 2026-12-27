@@ -21,6 +21,12 @@ pub fn is_image(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Anything shown when browsing a folder: pictures and videos. (Inside an
+/// archive only pictures: Windows plays videos from real files.)
+pub fn is_media(path: &Path) -> bool {
+    is_image(path) || super::video::is_video(path)
+}
+
 /// What to show after opening `target` (a file or a folder).
 pub struct Listing {
     pub files: Vec<PathBuf>,
@@ -54,7 +60,7 @@ pub fn list_sorted(
         .filter_map(Result::ok)
         .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
         .map(|e| e.path())
-        .filter(|p| is_image(p))
+        .filter(|p| is_media(p))
         .collect();
 
     // A file opened explicitly is always shown, even with an unusual extension.
@@ -79,7 +85,7 @@ fn has_images(dir: &Path) -> bool {
     }
     std::fs::read_dir(dir).is_ok_and(|rd| {
         rd.filter_map(Result::ok)
-            .any(|e| e.file_type().is_ok_and(|t| t.is_file()) && is_image(&e.path()))
+            .any(|e| e.file_type().is_ok_and(|t| t.is_file()) && is_media(&e.path()))
     })
 }
 

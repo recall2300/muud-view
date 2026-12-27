@@ -81,6 +81,7 @@ pub fn decode(
         color_converted: converted,
         complete,
         full: None,
+        video: None,
     };
 
     let animated = keyframes > 1 && tick.is_some();

@@ -247,6 +247,17 @@ impl Loader {
         self.shared.max_side.store(side.max(256), Ordering::Relaxed);
     }
 
+    /// See [`Loader::set_screen_size`]; before that, the texture limit.
+    pub fn screen_size(&self) -> [usize; 2] {
+        let w = self.shared.screen_w.load(Ordering::Relaxed);
+        let h = self.shared.screen_h.load(Ordering::Relaxed);
+        if w > 0 && h > 0 {
+            [w, h]
+        } else {
+            [self.max_texture_side(); 2]
+        }
+    }
+
     pub fn max_texture_side(&self) -> usize {
         self.shared.max_side.load(Ordering::Relaxed)
     }
@@ -368,8 +379,11 @@ fn worker(shared: Arc<Shared>, tx: Sender<Done>, ctx: egui::Context) {
         };
         let opts = shared.opts(job.quality);
         let started = Instant::now();
+        // Videos can be larger than the memory: Windows reads what it needs.
+        let video = super::video::is_video(&job.path);
         let bytes = match cached {
             Some(b) => Ok(b),
+            None if video => Ok(Arc::new(Vec::new())),
             None => {
                 super::guard::catch_io("reader", || super::archive::read(&job.path)).map(Arc::new)
             }
@@ -388,9 +402,13 @@ fn worker(shared: Arc<Shared>, tx: Sender<Done>, ctx: egui::Context) {
             });
             ctx.request_repaint();
         };
-        let mut result = bytes
-            .clone()
-            .and_then(|b| decode_with_meta(&b, &job.path, opts, started, &mut partial));
+        let mut result = if video {
+            decode_video(&job.path, opts, started)
+        } else {
+            bytes
+                .clone()
+                .and_then(|b| decode_with_meta(&b, &job.path, opts, started, &mut partial))
+        };
         // A screen decode that kept its full-resolution pixels: deliver them
         // first, as their own result.
         let mut quality = job.quality;
@@ -418,7 +436,7 @@ fn worker(shared: Arc<Shared>, tx: Sender<Done>, ctx: egui::Context) {
             st.in_flight.remove(&job);
             // Keep what we read ourselves if it is on the read list, so a
             // later full-quality decode does not hit the disk again.
-            if let Ok(b) = bytes {
+            if let Some(b) = bytes.ok().filter(|_| !video) {
                 if !st.bytes.contains(&job.path) && st.reads.contains(&job.path) {
                     st.bytes.insert(job.path.clone(), b);
                 }
@@ -451,9 +469,32 @@ fn decode_with_meta(
     Ok(decoded)
 }
 
+/// The first frame of a video, as a picture of screen size.
+fn decode_video(path: &Path, opts: DecodeOpts, started: Instant) -> Result<Decoded, String> {
+    use crate::platform::video::{poster, At};
+    let p = super::guard::catch("video", || poster(path, At::Start))?;
+    let (image, _) = super::decode::fit_for_display(p.image, opts, p.orientation);
+    let mut d = Decoded::from_color_image(image, "VIDEO");
+    d.width = p.width;
+    d.height = p.height;
+    d.orientation = p.orientation;
+    d.color = p.info.codec.clone();
+    d.video = Some(p.info);
+    // `reduced` stays off: zooming in asks the player for larger frames,
+    // not the loader for a full decode.
+    let meta = std::fs::metadata(path).ok();
+    d.file_size = meta.as_ref().map_or(0, |m| m.len());
+    d.modified = meta.and_then(|m| m.modified().ok());
+    d.decode_time = started.elapsed();
+    Ok(d)
+}
+
 /// Reads and decodes a file on the calling thread.
 pub fn decode_file(path: &Path, opts: DecodeOpts) -> Result<Decoded, String> {
     let started = Instant::now();
+    if super::video::is_video(path) {
+        return decode_video(path, opts, started);
+    }
     let bytes = super::guard::catch_io("reader", || super::archive::read(path))?;
     decode_with_meta(&bytes, path, opts, started, &mut |_| {})
 }

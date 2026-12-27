@@ -84,6 +84,9 @@ pub struct Settings {
     pub share_size: u32,
     /// Program for `Ctrl+E`; `None` uses the system's default editor.
     pub editor: Option<std::path::PathBuf>,
+    /// Video sound, 0..=1.
+    pub volume: f32,
+    pub muted: bool,
 }
 
 impl Default for Settings {
@@ -116,6 +119,8 @@ impl Default for Settings {
             minimap: true,
             share_size: 2048,
             editor: None,
+            volume: 1.0,
+            muted: false,
         }
     }
 }

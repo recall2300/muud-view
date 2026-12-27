@@ -155,6 +155,8 @@ pub struct Decoded {
     pub complete: bool,
     /// With [`DecodeOpts::keep_full`]: the same image at full resolution.
     pub full: Option<Box<Decoded>>,
+    /// Set when this is the first frame of a video.
+    pub video: Option<super::video::VideoInfo>,
 }
 
 impl Decoded {
@@ -218,6 +220,7 @@ impl Decoded {
             color_converted: false,
             complete: true,
             full: None,
+            video: None,
         }
     }
 }
@@ -308,6 +311,7 @@ pub(crate) fn decode_unguarded(
             color_converted: false,
             complete,
             full: None,
+            video: None,
         }
     };
     let mut stream = |frames: &[Frame], w: u32, h: u32, reduced: bool| {
@@ -390,6 +394,7 @@ pub(crate) fn decode_unguarded(
         color_converted,
         complete: true,
         full: None,
+        video: None,
     };
     // Zooming in later uses these pixels instead of decoding again.
     // Not when colours were converted: that would cost a full-size

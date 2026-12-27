@@ -257,6 +257,10 @@ impl MuudApp {
 
         self.view.offset = clamp_offset(self.view.offset, shown, rect.size());
         self.last_scale = scale;
+        if d.video.is_some() {
+            let native = [d.width as usize, d.height as usize];
+            self.fit_video(native, shown.x.max(shown.y) * ppp);
+        }
         // Zoomed past the screen-size pixels: draw every pixel. Zoomed back
         // out: the screen-size texture again (it has mipmaps, the full one
         // does not). The gap between the two thresholds stops flicker.
@@ -300,8 +304,14 @@ impl MuudApp {
             );
         }
 
+        // A playing video's frames replace the picture; they are upright.
+        let video = self.video_texture(&draw_path).filter(|_| cmp.is_none());
         let uvs = compose_uvs(
-            d.orientation,
+            if video.is_some() {
+                Default::default()
+            } else {
+                d.orientation
+            },
             self.view.turns,
             self.view.flip_h,
             self.view.flip_v,
@@ -333,8 +343,8 @@ impl MuudApp {
 
         let tex = &self.textures[&draw_path];
         if tex.tiles.is_empty() {
-            let frame = &tex.handles[self.frame_index.min(tex.handles.len() - 1)];
-            p.add(quad(frame.id(), corners(dest), uvs));
+            let frame = tex.handles[self.frame_index.min(tex.handles.len() - 1)].id();
+            p.add(quad(video.unwrap_or(frame), corners(dest), uvs));
         } else {
             // A huge image: every piece at full resolution, skipping the
             // ones that are off screen.
@@ -356,9 +366,9 @@ impl MuudApp {
         if let Some(mini) = minimap {
             // Small copy of the image (the screen-size texture or the tiled
             // image's preview), the visible part outlined, the rest dimmed.
-            let frame = &tex.handles[self.frame_index.min(tex.handles.len() - 1)];
+            let frame = tex.handles[self.frame_index.min(tex.handles.len() - 1)].id();
             p.rect_filled(mini.expand(4.0), CornerRadius::ZERO, paper());
-            p.add(quad(frame.id(), corners(mini), uvs));
+            p.add(quad(video.unwrap_or(frame), corners(mini), uvs));
             let v = visible_part(dest, rect);
             let view = Rect::from_min_max(
                 mini.min + v.min.to_vec2() * mini.size(),
@@ -389,7 +399,7 @@ impl MuudApp {
             );
         }
 
-        if self.pixel_info && cmp.is_none() {
+        if self.pixel_info && cmp.is_none() && d.video.is_none() {
             self.pixel_readout(&ctx, &p, &resp, rect, dest, &d, pointer);
         }
 
