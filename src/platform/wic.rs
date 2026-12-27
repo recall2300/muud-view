@@ -25,6 +25,7 @@ pub fn decode(bytes: &[u8]) -> Result<(Vec<u8>, [usize; 2]), String> {
         CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICImagingFactory, IWICPalette,
         WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
     };
+    use windows::Win32::Media::MediaFoundation::MF_E_TOPO_CODEC_NOT_FOUND;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
     };
@@ -41,9 +42,11 @@ pub fn decode(bytes: &[u8]) -> Result<(Vec<u8>, [usize; 2]), String> {
     COM.with(|_| {});
     let err = |e: windows::core::Error| {
         // No HEIF decoder, or one without its HEVC codec (seen on Windows
-        // Server: "component initialization has failed").
+        // Server: "component initialization has failed"; on Windows 11 the
+        // decoder passes on Media Foundation's "no suitable transform").
         if e.code() == WINCODEC_ERR_COMPONENTNOTFOUND
             || e.code() == WINCODEC_ERR_COMPONENTINITIALIZEFAILURE
+            || e.code() == MF_E_TOPO_CODEC_NOT_FOUND
         {
             MISSING_CODEC.to_string()
         } else {
