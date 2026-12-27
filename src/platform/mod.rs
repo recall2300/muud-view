@@ -6,6 +6,7 @@ pub mod file_types;
 pub mod http;
 pub mod integration;
 pub mod single_instance;
+pub mod video;
 pub mod wic;
 
 use std::path::{Path, PathBuf};
@@ -14,9 +15,12 @@ use crate::core::folder::IMAGE_EXTENSIONS;
 
 #[cfg(windows)]
 pub fn pick_file(start: Option<&Path>) -> Option<PathBuf> {
+    let both = [IMAGE_EXTENSIONS, crate::core::video::VIDEO_EXTENSIONS].concat();
     let mut d = rfd::FileDialog::new()
         .set_title("Open image")
+        .add_filter("Images and videos", &both)
         .add_filter("Images", IMAGE_EXTENSIONS)
+        .add_filter("Videos", crate::core::video::VIDEO_EXTENSIONS)
         .add_filter(
             "Archives (zip, cbz)",
             crate::core::archive::ARCHIVE_EXTENSIONS,

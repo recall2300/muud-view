@@ -4,6 +4,7 @@
 mod background;
 mod commands;
 mod navigation;
+mod playback;
 mod textures;
 
 use std::collections::HashMap;
@@ -112,6 +113,8 @@ pub struct MuudApp {
     /// Watches the open folder for changes made by other programs.
     watcher: Option<crate::core::watch::Watcher>,
     pub(crate) compare: Option<Compare>,
+    /// The video being played.
+    pub(crate) playback: Option<playback::Playback>,
     /// Show the pixel under the cursor (`P`).
     pub(crate) pixel_info: bool,
     /// Two pages / webtoon (`D`, `W`).
@@ -251,6 +254,7 @@ impl MuudApp {
             rapid_until: None,
             watcher: None,
             compare: None,
+            playback: None,
             pixel_info: has("pixel"),
             reading: if has("webtoon") {
                 crate::core::reading::ReadingMode::Webtoon
@@ -437,6 +441,7 @@ impl eframe::App for MuudApp {
         self.tick(&ctx);
         self.update_rapid(&ctx);
         self.ensure_textures(&ctx);
+        self.update_playback(&ctx);
         self.update_title(&ctx);
         self.remember_position();
 

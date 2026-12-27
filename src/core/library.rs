@@ -265,11 +265,16 @@ impl Library {
             return Vec::new();
         }
         if self.rapid {
-            return self.with_pinned(vec![self.files[self.index].clone()]);
+            let mut list = self.with_pinned(vec![self.files[self.index].clone()]);
+            list.retain(|p| !super::video::is_video(p));
+            return list;
         }
         let mut steps: Vec<i64> = (0..=READ_AHEAD as i64).collect();
         steps.extend([-1, -2]);
-        self.with_pinned(self.around(&steps))
+        let mut list = self.with_pinned(self.around(&steps));
+        // Videos are never held in memory.
+        list.retain(|p| !super::video::is_video(p));
+        list
     }
 
     /// Files at the given offsets from the current one (positive = the

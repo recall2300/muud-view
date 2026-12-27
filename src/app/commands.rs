@@ -39,7 +39,20 @@ impl MuudApp {
             self.notify("NOT POSSIBLE INSIDE AN ARCHIVE");
             return;
         }
+        if self.current_is_video() && super::playback::pictures_only(cmd) {
+            self.notify("NOT POSSIBLE FOR A VIDEO");
+            return;
+        }
+        if super::playback::needs_file_free(cmd) {
+            self.release_video();
+        }
         match cmd {
+            Cmd::PlayPause
+            | Cmd::SeekForward
+            | Cmd::SeekBack
+            | Cmd::VolumeUp
+            | Cmd::VolumeDown
+            | Cmd::Mute => self.video_command(cmd),
             Cmd::NextFolder | Cmd::PrevFolder => {
                 let delta = if cmd == Cmd::NextFolder { 1 } else { -1 };
                 match self.container().and_then(|c| folder::sibling(&c, delta)) {
@@ -346,9 +359,17 @@ impl MuudApp {
                 ) else {
                     return;
                 };
-                let frame = d.frames[self.frame_index.min(d.frames.len() - 1)]
-                    .image
-                    .clone();
+                // A playing video: the frame on screen, which is upright.
+                let video = self.video_frame();
+                let (frame, turn) = match video {
+                    Some(f) => (f, Default::default()),
+                    None => (
+                        d.frames[self.frame_index.min(d.frames.len() - 1)]
+                            .image
+                            .clone(),
+                        d.orientation,
+                    ),
+                };
                 let small = cmd == Cmd::CopyResized;
                 self.notify(if small {
                     "COPYING SMALL …"
@@ -364,7 +385,9 @@ impl MuudApp {
                 } else {
                     image_long
                 };
-                let redecode = frame.size[0].max(frame.size[1]) < want_long && !d.is_animated();
+                let redecode = frame.size[0].max(frame.size[1]) < want_long
+                    && !d.is_animated()
+                    && d.video.is_none();
                 self.spawn_job(ctx, move || {
                     let full = if redecode && path.exists() {
                         crate::core::loader::decode_file(
@@ -376,7 +399,7 @@ impl MuudApp {
                     } else {
                         None
                     };
-                    let mut img = full.unwrap_or_else(|| upright(&frame, d.orientation));
+                    let mut img = full.unwrap_or_else(|| upright(&frame, turn));
                     if small {
                         img = shrink(&img, 1600);
                     }
@@ -397,7 +420,7 @@ impl MuudApp {
             }
             Cmd::Paste => match platform::clipboard::read() {
                 platform::clipboard::Pasted::Files(files) => {
-                    match files.iter().find(|f| f.is_dir() || folder::is_image(f)) {
+                    match files.iter().find(|f| f.is_dir() || folder::is_media(f)) {
                         Some(f) => {
                             let f = f.clone();
                             self.open(&f);
@@ -614,6 +637,7 @@ impl MuudApp {
                 match key {
                     egui::Key::Enter | egui::Key::Y => {
                         self.confirm_delete = false;
+                        self.release_video();
                         if let Some(p) = self.lib.current().cloned() {
                             match platform::delete_permanently(&p) {
                                 Ok(()) => {
@@ -698,7 +722,14 @@ impl MuudApp {
             if self.grid && mods.is_none() && self.grid_key(key) {
                 continue;
             }
-            if let Some(cmd) = self.keymap.lookup(key, mods) {
+            if let Some(mut cmd) = self.keymap.lookup(key, mods) {
+                // Space plays and pauses a video, as in every player.
+                if key == egui::Key::Space && cmd == Cmd::Next && self.playback.is_some() {
+                    if repeat {
+                        continue;
+                    }
+                    cmd = Cmd::PlayPause;
+                }
                 if repeat && matches!(cmd, Cmd::Next | Cmd::Prev | Cmd::Forward10 | Cmd::Back10) {
                     // Key held down: skip decoding the images flown past.
                     self.rapid_until = Some(Instant::now() + RAPID_GRACE);
@@ -757,6 +788,9 @@ impl MuudApp {
         if let Some((every, at)) = self.slideshow {
             if self.lib.is_empty() {
                 self.slideshow = None;
+            } else if now >= at && self.playback.as_ref().is_some_and(|p| p.running()) {
+                // A video is shown to its end.
+                ctx.request_repaint_after(Duration::from_millis(200));
             } else if now >= at {
                 let next = if self.lib.index + 1 >= self.lib.len() {
                     0
@@ -805,6 +839,7 @@ impl MuudApp {
             self.notify(format!("RENAME FAILED: {new_name} exists"));
             return;
         }
+        self.release_video();
         match std::fs::rename(&old, &new) {
             Ok(()) => {
                 self.lib.replace_path(&old, new.clone());

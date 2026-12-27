@@ -51,15 +51,23 @@ impl MuudApp {
                 let r = p.text(
                     pos2(x0, y),
                     Align2::LEFT_TOP,
-                    "Color",
+                    if d.video.is_some() { "Video" } else { "Color" },
                     grotesk_semi(13.0),
                     ink(),
                 );
                 let alpha = if d.has_alpha { "ALPHA" } else { "OPAQUE" };
+                let facts = match &d.video {
+                    Some(v) => {
+                        let fps = crate::core::exif_info::trim_float(v.fps, 2);
+                        let clock = crate::core::video::clock(v.duration);
+                        format!("{} · {fps} FPS · {clock}", v.codec)
+                    }
+                    None => format!("{} · {}", d.color, alpha),
+                };
                 p.text(
                     pos2(r.right() + 8.0, y + 1.0),
                     Align2::LEFT_TOP,
-                    format!("{} · {}", d.color, alpha),
+                    facts,
                     mono(12.0),
                     ink(),
                 );

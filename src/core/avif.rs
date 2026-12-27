@@ -908,6 +908,7 @@ pub fn decode(bytes: &[u8], opts: DecodeOpts) -> Result<Decoded, String> {
         color_converted: converted,
         complete: true,
         full: None,
+        video: None,
     };
     Ok(with_full(d, kept.filter(|_| !converted)))
 }

@@ -59,7 +59,6 @@ pub fn trim_black_bars(img: ColorImage) -> ColorImage {
 
 /// An upright thumbnail of the file, at most [`THUMB`] pixels on its long side.
 pub fn make(path: &Path) -> Result<ColorImage, String> {
-    let bytes = super::archive::read(path).map_err(|e| e.to_string())?;
     let fit = |img: ColorImage| {
         let [w, h] = img.size;
         let long = w.max(h);
@@ -73,6 +72,12 @@ pub fn make(path: &Path) -> Result<ColorImage, String> {
         ];
         downscale(&img, t)
     };
+    if super::video::is_video(path) {
+        use crate::platform::video::{poster, At};
+        let p = poster(path, At::Inside)?;
+        return Ok(fit(upright(&fit(p.image), p.orientation)));
+    }
+    let bytes = super::archive::read(path).map_err(|e| e.to_string())?;
     let is_jpeg = bytes.starts_with(&[0xFF, 0xD8]);
     if is_jpeg {
         if let Some(thumb) = exif_thumbnail(&bytes) {

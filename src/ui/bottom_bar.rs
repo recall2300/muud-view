@@ -105,10 +105,12 @@ impl MuudApp {
 
     /// Two-pixel progress line along the bottom of the canvas when the bar is hidden.
     pub(crate) fn progress_line(&self, painter: &egui::Painter, canvas: Rect) {
-        if self.lib.len() < 2 {
-            return;
-        }
-        let t = track_fraction(self.lib.index, self.lib.len());
+        // For a video: how far it has played.
+        let t = match &self.playback {
+            Some(v) => v.fraction(),
+            None if self.lib.len() < 2 => return,
+            None => track_fraction(self.lib.index, self.lib.len()),
+        };
         let y = canvas.bottom() - 1.0;
         let c = self.on_canvas_color();
         let split = canvas.left() + canvas.width() * t;
@@ -143,6 +145,22 @@ impl MuudApp {
                 clicked = Some(cmd);
             }
             x += w + 6.0;
+        }
+        // A video adds its own two buttons and turns the track into time.
+        let video = self.playback.as_ref().map(|v| (v.running(), v.clock()));
+        if let Some((running, _)) = &video {
+            x += 5.0;
+            let play = if *running { "PAUSE" } else { "PLAY" };
+            for (label, cmd, active) in [
+                (play, Cmd::PlayPause, false),
+                ("MUTE", Cmd::Mute, self.settings.muted),
+            ] {
+                let (w, hit) = pill_button(ui, pos2(x, cy), label, active);
+                if hit {
+                    clicked = Some(cmd);
+                }
+                x += w + 6.0;
+            }
         }
 
         // Right: view buttons, laid out from the right edge.
@@ -184,7 +202,9 @@ impl MuudApp {
 
         // Middle: counter and seek track.
         let len = self.lib.len();
-        let counter = if len == 0 {
+        let counter = if let Some((_, clock)) = &video {
+            clock.clone()
+        } else if len == 0 {
             "000 / 000".to_string()
         } else {
             format!("{:03} / {:03}", self.lib.index + 1, len)
@@ -200,7 +220,9 @@ impl MuudApp {
             pos2(r.right() + 16.0, cy - 10.0),
             pos2(right_start - 20.0, cy + 10.0),
         );
-        if track.width() > 40.0 && len > 0 {
+        if track.width() > 40.0 && video.is_some() {
+            self.time_track(ui, track);
+        } else if track.width() > 40.0 && len > 0 {
             if let Some(target) = self.seek_track(ui, track) {
                 self.go_to(target);
             }
@@ -208,6 +230,55 @@ impl MuudApp {
 
         if let Some(cmd) = clicked {
             self.run(&ctx, cmd);
+        }
+    }
+
+    /// The seek track of a playing video: click or drag to a time.
+    fn time_track(&mut self, ui: &mut egui::Ui, track: Rect) {
+        let Some((t, duration)) = self
+            .playback
+            .as_ref()
+            .map(|v| (v.fraction(), v.state.duration))
+        else {
+            return;
+        };
+        let resp = ui.interact(track, Id::unique("time-track"), Sense::click_and_drag());
+        let p = ui.painter();
+        let y = track.center().y;
+        let cur_x = track.left() + track.width() * t;
+        dotted_rule(p, pos2(track.left(), y), pos2(track.right(), y), ink());
+        p.line_segment(
+            [pos2(track.left(), y), pos2(cur_x, y)],
+            Stroke::new(1.6, ink()),
+        );
+        p.circle_filled(pos2(cur_x, y), 4.0, ink());
+        if duration <= 0.0 {
+            return;
+        }
+        let time_at =
+            |x: f32| ((x - track.left()) / track.width()).clamp(0.0, 1.0) as f64 * duration;
+        if let Some(hover) = resp.hover_pos() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let at = Duration::from_secs_f64(time_at(hover.x));
+            let galley = p.layout_no_wrap(crate::core::video::clock(at), mono(11.0), ink());
+            let size = galley.size() + vec2(16.0, 8.0);
+            let tip = Rect::from_min_size(
+                pos2(hover.x - size.x / 2.0, track.top() - size.y - 10.0),
+                size,
+            );
+            let fg = ui
+                .ctx()
+                .layer_painter(egui::LayerId::new(Order::Tooltip, Id::unique("time-tip")));
+            fg.rect_filled(tip, CornerRadius::same(255), paper());
+            fg.rect_stroke(tip, CornerRadius::same(255), hair(), StrokeKind::Inside);
+            fg.galley(tip.min + vec2(8.0, 4.0), galley, ink());
+        }
+        // While dragging, only when the pointer moved: every seek decodes.
+        let moved = resp.dragged() && resp.drag_delta().x != 0.0;
+        if resp.clicked() || moved {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                self.seek_video(time_at(pos.x));
+            }
         }
     }
 

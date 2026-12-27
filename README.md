@@ -24,6 +24,8 @@
 
 지원 포맷: JPEG · JPEG XL(애니메이션) · AVIF · HEIC(Windows 코덱) · PNG · GIF(애니메이션) · WebP(애니메이션) · BMP · TIFF · TGA · ICO · PNM · QOI · DDS · HDR · EXR
 
+동영상(Windows 코덱): MP4 · MOV · WMV · AVI · MKV · WebM 등. 재생 가능 여부는 PC에 설치된 코덱에 따라 다르고, HEVC는 Microsoft Store의 "HEVC 비디오 확장"이 필요합니다. 자세한 내용은 [docs/FORMATS.md](docs/FORMATS.md).
+
 ## 설치
 
 1. [Releases](https://github.com/recall2300/muud-view/releases)에서 `muud-view-vX.Y.Z-windows-x64.zip`을 받아 원하는 폴더에 풉니다.
@@ -86,6 +88,7 @@ gh attestation verify .\muud-view-v0.1.0-windows-x64.zip --repo recall2300/muud-
 | 사진보관함 | `Insert` 1번에 복사, `Ctrl+Insert` 1번으로 이동, `Shift+Insert` 2번에 복사, `Alt+1~9` |
 | 되돌리기 (이동·삭제·복사) | `Ctrl+Z` |
 | 슬라이드쇼 | `Ctrl+1`…`Ctrl+9` 초 간격, `Ctrl+0` 정지 |
+| 동영상 재생·일시정지 / ±5초 / 음량 / 음소거 | `Space` `K` / `Shift+←→` / `Shift+↑↓` / `Shift+M` |
 | 배경 (검정·종이·회색) | `B` |
 | 상단 / 하단 바 고정 | `` ` `` / `~` (해제하면 마우스를 가까이 가져갈 때만 표시) |
 | 열기 | `Ctrl+O` `F2` 파일, `F` 폴더 |

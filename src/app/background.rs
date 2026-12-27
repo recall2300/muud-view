@@ -108,6 +108,10 @@ impl MuudApp {
     }
 
     pub(super) fn screenshot(&mut self, ctx: &egui::Context) {
+        // A video: until it has played a little.
+        let video_ready = self.playback.as_ref().is_none_or(|p| {
+            p.state.error.is_some() || (p.state.position > 1.0 && self.video_frame().is_some())
+        });
         let Some(job) = &mut self.screenshot else {
             return;
         };
@@ -126,6 +130,7 @@ impl MuudApp {
         let ready = self.lib.is_empty()
             || self.grid
             || (self.shown.is_some() && !self.lib.full_pending() && compare_ready);
+        let ready = ready && video_ready;
         let timed_out = job.started.elapsed() > Duration::from_secs(60);
         if !job.requested && ((ready && job.frames > 20) || timed_out) {
             job.requested = true;
