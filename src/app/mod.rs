@@ -97,6 +97,7 @@ pub struct MuudApp {
     pub(crate) jobs: Vec<std::sync::mpsc::Receiver<String>>,
     /// In-app update: where it stands (F5 → Windows → 6).
     pub(crate) update: crate::ui::setup::UpdateState,
+    pub(crate) pack_install: Option<crate::ui::setup::PackInstall>,
     pub(crate) paste_count: u32,
     pub(crate) show_settings: bool,
     pub(crate) settings_tab: crate::ui::settings_window::Tab,
@@ -192,6 +193,8 @@ impl MuudApp {
         };
         let settings_tab = if has("keys") {
             crate::ui::settings_window::Tab::Keys
+        } else if has("windows") {
+            crate::ui::settings_window::Tab::Windows
         } else {
             Default::default()
         };
@@ -242,6 +245,7 @@ impl MuudApp {
             history: Default::default(),
             jobs: Vec::new(),
             update: crate::ui::setup::UpdateState::Idle,
+            pack_install: None,
             paste_count: 0,
             show_settings,
             settings_tab,
@@ -407,6 +411,7 @@ impl eframe::App for MuudApp {
         self.lib.poll();
         self.poll_jobs();
         self.poll_update(&ctx);
+        self.poll_codec_pack(&ctx);
         self.poll_watcher();
         self.check_compare();
         // The grid shows thumbnails; the big images wait until it closes.

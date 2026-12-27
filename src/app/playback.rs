@@ -77,21 +77,23 @@ impl MuudApp {
     }
 
     /// The file that should be playing now, with its size on screen.
-    fn playable(&self) -> Option<(PathBuf, [usize; 2])> {
+    fn playable(&self) -> Option<(PathBuf, [usize; 2], bool)> {
         let cur = self.lib.current()?;
         let d = self.lib.current_decoded()?;
         let normal = !self.grid && self.compare.is_none() && self.reading == ReadingMode::Single;
-        (d.video.is_some() && normal && self.shown.as_ref() == Some(cur) && !self.lib.is_rapid())
-            .then(|| (cur.clone(), [d.width as usize, d.height as usize]))
+        let pack = d.video.as_ref()?.pack;
+        (normal && self.shown.as_ref() == Some(cur) && !self.lib.is_rapid())
+            .then(|| (cur.clone(), [d.width as usize, d.height as usize], pack))
     }
 
     /// Starts, stops and feeds playback; once per frame.
     pub(super) fn update_playback(&mut self, ctx: &egui::Context) {
         let wanted = self.playable();
         if self.playback.as_ref().map(|p| &p.path) != wanted.as_ref().map(|w| &w.0) {
-            self.playback = wanted.map(|(path, size)| Playback {
+            self.playback = wanted.map(|(path, size, pack)| Playback {
                 player: Player::open(
                     &path,
+                    pack,
                     ctx.clone(),
                     fit_within(size, self.lib.loader().screen_size()),
                     self.settings.volume,

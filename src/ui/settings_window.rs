@@ -726,10 +726,11 @@ impl MuudApp {
                 mono_medium(12.5),
                 fg,
             );
-            let text = if *action == crate::ui::setup::SetupAction::CheckUpdates {
-                self.update_label()
-            } else {
-                tr(label).to_string()
+            use crate::ui::setup::SetupAction;
+            let text = match action {
+                SetupAction::CheckUpdates => self.update_label(),
+                SetupAction::CodecPack => self.codec_pack_label(),
+                _ => tr(label).to_string(),
             };
             p.text(
                 pos2(row.left() + 58.0, row.center().y),

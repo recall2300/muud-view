@@ -1,5 +1,6 @@
 //! What the rest of the app needs to know about video files. Decoding and
-//! playback are done by Windows (`crate::platform::video`).
+//! playback are done by Windows (`crate::platform::video`), or by the optional
+//! codec pack (`crate::platform::codec_pack`).
 
 use std::path::Path;
 use std::time::Duration;
@@ -8,7 +9,8 @@ use std::time::Duration;
 /// `.ts` is left out on purpose: in most folders that is TypeScript.
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "3gp", "3g2", "wmv", "asf", "avi", "mkv", "webm", "mpg", "mpeg", "mts",
-    "m2ts",
+    "m2ts", // From here on only with the codec pack.
+    "flv", "f4v", "vob", "rm", "rmvb", "ogv", "mxf", "divx", "m2v",
 ];
 
 pub fn is_video(path: &Path) -> bool {
@@ -25,6 +27,8 @@ pub struct VideoInfo {
     pub codec: String,
     /// Frames per second, 0 if unknown.
     pub fps: f64,
+    /// Windows cannot play it: the codec pack does.
+    pub pack: bool,
 }
 
 /// Name of a codec from the FourCC Windows reports.
@@ -40,10 +44,31 @@ pub fn codec_name(fourcc: u32) -> String {
         b"WVC1" => "VC-1".into(),
         b"MP4V" | b"MP4S" | b"M4S2" | b"XVID" | b"DIVX" | b"DX50" => "MPEG-4".into(),
         b"MJPG" => "MJPEG".into(),
+        // QuickTime files give their codes back to front.
+        b"OCPA" | b"SCPA" | b"NCPA" | b"HCPA" | b"H4PA" | b"X4PA" => "ProRes".into(),
         b if b.iter().all(|c| c.is_ascii_graphic()) => String::from_utf8_lossy(b).into_owned(),
         _ => "UNKNOWN".into(),
     }
 }
+
+/// The same names for what FFmpeg (the codec pack) calls them.
+pub fn ffmpeg_codec_name(name: &str) -> String {
+    match name {
+        "h264" => "H.264".into(),
+        "mpeg4" | "msmpeg4v1" | "msmpeg4v2" | "msmpeg4v3" => "MPEG-4".into(),
+        "mpeg2video" => "MPEG-2".into(),
+        "mpeg1video" => "MPEG-1".into(),
+        "wmv1" | "wmv2" | "wmv3" => "WMV".into(),
+        "vc1" => "VC-1".into(),
+        "prores" => "ProRes".into(),
+        "rv10" | "rv20" | "rv30" | "rv40" => "RealVideo".into(),
+        "theora" => "Theora".into(),
+        _ => name.to_ascii_uppercase(),
+    }
+}
+
+/// Where the codec pack is installed, for messages.
+pub const PACK_HINT: &str = "or the codec pack (F5 → Windows)";
 
 /// What to tell someone whose Windows has no decoder for `codec`.
 pub fn missing_codec(codec: &str) -> String {
@@ -51,9 +76,9 @@ pub fn missing_codec(codec: &str) -> String {
         "HEVC" => "HEVC Video Extensions",
         "AV1" => "AV1 Video Extension",
         "VP8" | "VP9" => "VP9 Video Extensions",
-        _ => return format!("Windows has no decoder for this video ({codec})"),
+        _ => return format!("{codec} video needs the codec pack (F5 → Windows)"),
     };
-    format!("{codec} video needs the {extension} (Microsoft Store)")
+    format!("{codec} video needs the {extension} (Microsoft Store) {PACK_HINT}")
 }
 
 /// `0:07`, `12:34`, `1:02:03`.
@@ -97,6 +122,8 @@ mod tests {
         assert_eq!(codec_name(7), "UNKNOWN");
         assert!(missing_codec("HEVC").contains("HEVC Video Extensions"));
         assert!(missing_codec("FFV1").contains("FFV1"));
+        assert_eq!(ffmpeg_codec_name("hevc"), "HEVC");
+        assert_eq!(ffmpeg_codec_name("h264"), "H.264");
     }
 
     #[test]

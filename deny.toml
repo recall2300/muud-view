@@ -1,5 +1,6 @@
 # `cargo deny check licenses bans sources` — run in CI.
 # Only permissive licenses are allowed, so copyleft code (GPL, LGPL, ...) can never slip in.
+# (The optional codec pack, codec-pack/, is LGPL: a separate download, not part of the exe.)
 
 [graph]
 targets = ["x86_64-pc-windows-msvc"]

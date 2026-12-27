@@ -2,6 +2,7 @@ pub mod archive;
 pub mod avif;
 #[cfg(test)]
 mod bench;
+pub mod codec_pack;
 pub mod color;
 pub mod compare;
 pub mod decode;
